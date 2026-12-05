@@ -154,19 +154,6 @@ export default function AdminPage() {
 
   return (
     <>
-      <div
-        style={{
-          background: "#ffe01a",
-          color: "#111",
-          textAlign: "center",
-          fontWeight: 700,
-          padding: 6,
-          fontSize: 13,
-        }}
-      >
-        Demo data only. On your real site this shows your real learners.
-      </div>
-
       <main className="wrap" style={{ paddingTop: 40, paddingBottom: 60, minHeight: "80vh" }}>
         <div className="crumbs">
           <Link href="/">Home</Link> / Admin

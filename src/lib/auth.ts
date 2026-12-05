@@ -1,6 +1,7 @@
 import { NextAuthOptions } from "next-auth";
 import GoogleProvider from "next-auth/providers/google";
-import { hasDatabaseUrl, prisma } from "@/lib/db";
+import { upsertAuthUser } from "@/lib/db";
+import { isMongoConfigured } from "@/lib/mongodb";
 
 function resolveSecret(): string | undefined {
   if (process.env.NEXTAUTH_SECRET) return process.env.NEXTAUTH_SECRET;
@@ -31,24 +32,16 @@ export const authOptions: NextAuthOptions = {
   },
   callbacks: {
     async signIn({ user }) {
-      // Persist the Google account so progress can be linked to it.
-      if (hasDatabaseUrl && user?.email) {
+      // Persist the Google account in MongoDB so progress can be linked to it.
+      if (isMongoConfigured() && user?.email) {
         try {
-          await prisma.user.upsert({
-            where: { email: user.email },
-            update: {
-              name: user.name ?? undefined,
-              image: user.image ?? undefined,
-            },
-            create: {
-              email: user.email,
-              name: user.name,
-              image: user.image,
-            },
+          await upsertAuthUser({
+            email: user.email,
+            name: user.name,
+            image: user.image,
           });
         } catch (e) {
-          // Never block sign-in on a transient DB error.
-          console.error("Failed to persist user on sign-in:", e);
+          console.error("Failed to persist user in MongoDB on sign-in:", e);
         }
       }
       return true;

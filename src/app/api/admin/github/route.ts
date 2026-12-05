@@ -1,30 +1,33 @@
 import { NextRequest, NextResponse } from "next/server";
-import fs from "fs";
-import path from "path";
+import { getAppConfig, setAppConfig } from "@/lib/db";
 
-const configPath = path.join(process.cwd(), "data", "admin-config.json");
+const DEFAULT_GITHUB_URL = "https://github.com/you/java-notes";
 
 export async function GET() {
-  let url = "https://github.com/you/java-notes";
-  if (fs.existsSync(configPath)) {
-    try {
-      const conf = JSON.parse(fs.readFileSync(configPath, "utf8"));
-      if (conf.githubUrl) url = conf.githubUrl;
-    } catch (e) {
-      console.error(e);
-    }
+  try {
+    const savedUrl = await getAppConfig("githubUrl");
+    return NextResponse.json({ url: savedUrl || DEFAULT_GITHUB_URL });
+  } catch (err) {
+    return NextResponse.json(
+      { error: (err as Error)?.message || "MongoDB query failed" },
+      { status: 503 }
+    );
   }
-  return NextResponse.json({ url });
 }
 
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const dir = path.dirname(configPath);
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(configPath, JSON.stringify({ githubUrl: body.url }, null, 2), "utf8");
-    return NextResponse.json({ ok: true, url: body.url });
-  } catch {
-    return NextResponse.json({ error: "Invalid request" }, { status: 400 });
+    const url = String(body.url || "").trim();
+    if (url && !/^https?:\/\//i.test(url)) {
+      return NextResponse.json({ error: "URL must start with http:// or https://" }, { status: 400 });
+    }
+    await setAppConfig("githubUrl", url || DEFAULT_GITHUB_URL);
+    return NextResponse.json({ ok: true, url: url || DEFAULT_GITHUB_URL });
+  } catch (err) {
+    return NextResponse.json(
+      { error: (err as Error)?.message || "Invalid request" },
+      { status: 500 }
+    );
   }
 }

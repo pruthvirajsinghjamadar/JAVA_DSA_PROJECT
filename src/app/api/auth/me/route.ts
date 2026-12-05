@@ -6,8 +6,7 @@ import {
   saveClientStore,
   mergeStores,
   hasProgress,
-  hasDatabaseUrl,
-  prisma,
+  syncAuthUserSession,
 } from "@/lib/db";
 
 /**
@@ -30,69 +29,36 @@ export async function GET(req: NextRequest) {
   let resolvedClientId = clientId || null;
 
   if (email) {
-    if (hasDatabaseUrl) {
-      try {
-        // Make sure the Google user exists as a row we can link progress to.
-        let user = await prisma.user.findUnique({ where: { email } });
-        if (!user) {
-          user = await prisma.user.create({
-            data: {
-              email,
-              name: session?.user?.name || null,
-              image: session?.user?.image || null,
-              clientId: clientId && clientId !== "anon" ? clientId : null,
-            },
-          });
-        } else {
-          // Keep profile fresh from Google.
-          user = await prisma.user.update({
-            where: { id: user.id },
-            data: {
-              name: session?.user?.name || user.name,
-              image: session?.user?.image || user.image,
-            },
-          });
-        }
+    try {
+      const user = await syncAuthUserSession({
+        email,
+        name: session?.user?.name || null,
+        image: session?.user?.image || null,
+        incomingClientId: clientId,
+      });
 
-        if (user.clientId) {
-          resolvedClientId = user.clientId;
-          // Merge this browser's progress into the account store exactly once.
-          if (clientId && clientId !== "anon" && clientId !== user.clientId) {
-            const accountStore = await getClientStore(user.clientId);
-            const localStore = await getClientStore(clientId);
-            if (hasProgress(localStore)) {
-              await saveClientStore(user.clientId, mergeStores(accountStore, localStore));
-            }
-          }
-        } else if (clientId && clientId !== "anon") {
-          // First sign-in: adopt this browser's id as the account id.
-          user = await prisma.user.update({
-            where: { id: user.id },
-            data: { clientId },
-          });
-          resolvedClientId = user.clientId;
-        }
-
-        // Ensure the account store carries the learner's Google name.
-        if (resolvedClientId && name) {
-          const store = await getClientStore(resolvedClientId);
-          if (!store.name) {
-            store.name = name.replace(/\s+/g, " ").trim().slice(0, 60);
-            await saveClientStore(resolvedClientId, store);
+      if (user.clientId) {
+        resolvedClientId = user.clientId;
+        // Merge this browser's progress into the account store if switching devices.
+        if (clientId && clientId !== "anon" && clientId !== user.clientId) {
+          const accountStore = await getClientStore(user.clientId);
+          const localStore = await getClientStore(clientId);
+          if (hasProgress(localStore)) {
+            await saveClientStore(user.clientId, mergeStores(accountStore, localStore));
           }
         }
-      } catch (e) {
-        console.error("auth/me linking failed:", e);
       }
-    } else {
-      // Development without a database: just stamp the name on the local store.
-      if (clientId) {
-        const store = await getClientStore(clientId);
-        if (!store.name && name) {
-          store.name = name;
-          await saveClientStore(clientId, store);
+
+      // Ensure the account store carries the learner's Google name.
+      if (resolvedClientId && name) {
+        const store = await getClientStore(resolvedClientId);
+        if (!store.name) {
+          store.name = name.replace(/\s+/g, " ").trim().slice(0, 60);
+          await saveClientStore(resolvedClientId, store);
         }
       }
+    } catch (e) {
+      console.error("auth/me linking failed:", e);
     }
   }
 
